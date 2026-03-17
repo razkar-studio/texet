@@ -37,12 +37,15 @@ impl Default for Buffer {
 
 impl Buffer {
     pub fn from_string(s: &str) -> Self {
-        let mut b = Self::default();
-        b.rope = Rope::from_str(s);
-        b.cursor = Cursor::default();
-        b.selection = None;
-        b.dirty = false;
-        b
+        Self {
+            rope: Rope::from_str(s),
+            cursor: Cursor::default(),
+            selection: None,
+            dirty: false,
+            file_path: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
     }
 
     pub fn rope(&self) -> &Rope {
@@ -101,9 +104,9 @@ impl Buffer {
         self.clear_selection();
         let c = self.cursor;
         if c.col > 0 {
-            self.cursor.col -= 1;
+            self.cursor.col = self.cursor.col.saturating_sub(1);
         } else if c.line > 0 {
-            self.cursor.line -= 1;
+            self.cursor.line = self.cursor.line.saturating_sub(1);
             self.cursor.col = self.line_len_chars(self.cursor.line);
         }
     }
@@ -113,9 +116,9 @@ impl Buffer {
         let c = self.cursor;
         let line_len = self.line_len_chars(c.line);
         if c.col < line_len {
-            self.cursor.col += 1;
-        } else if c.line + 1 < self.line_count() {
-            self.cursor.line += 1;
+            self.cursor.col = self.cursor.col.saturating_add(1);
+        } else if c.line.saturating_add(1) < self.line_count() {
+            self.cursor.line = self.cursor.line.saturating_add(1);
             self.cursor.col = 0;
         }
     }
@@ -123,15 +126,15 @@ impl Buffer {
     pub fn move_up(&mut self) {
         self.clear_selection();
         if self.cursor.line > 0 {
-            self.cursor.line -= 1;
+            self.cursor.line = self.cursor.line.saturating_sub(1);
             self.cursor.col = self.cursor.col.min(self.line_len_chars(self.cursor.line));
         }
     }
 
     pub fn move_down(&mut self) {
         self.clear_selection();
-        if self.cursor.line + 1 < self.line_count() {
-            self.cursor.line += 1;
+        if self.cursor.line.saturating_add(1) < self.line_count() {
+            self.cursor.line = self.cursor.line.saturating_add(1);
             self.cursor.col = self.cursor.col.min(self.line_len_chars(self.cursor.line));
         }
     }
@@ -147,7 +150,7 @@ impl Buffer {
     }
 
     pub fn select_move<F: FnOnce(&mut Self)>(&mut self, f: F) {
-        let anchor = self.selection.map(|s| s.anchor).unwrap_or(self.cursor);
+        let anchor = self.selection.map_or(self.cursor, |s| s.anchor);
         f(self);
         let active = self.cursor;
         self.selection = Some(Selection::new(anchor, active));
@@ -180,7 +183,7 @@ impl Buffer {
     }
 
     pub fn backspace(&mut self) {
-        if self.delete_selection_if_any().is_empty() == false {
+        if !self.delete_selection_if_any().is_empty() {
             self.dirty = true;
             return;
         }
@@ -190,8 +193,8 @@ impl Buffer {
         }
         self.move_left();
         let start = self.cursor_char_index();
-        let deleted = self.rope.slice(start..start + 1).to_string();
-        self.rope.remove(start..start + 1);
+        let deleted = self.rope.slice(start..=start).to_string();
+        self.rope.remove(start..=start);
         self.dirty = true;
         self.undo.push(UndoStep {
             start_char: start,
@@ -204,7 +207,7 @@ impl Buffer {
     }
 
     pub fn delete(&mut self) {
-        if self.delete_selection_if_any().is_empty() == false {
+        if !self.delete_selection_if_any().is_empty() {
             self.dirty = true;
             return;
         }
@@ -213,8 +216,8 @@ impl Buffer {
         if start >= self.rope.len_chars() {
             return;
         }
-        let deleted = self.rope.slice(start..start + 1).to_string();
-        self.rope.remove(start..start + 1);
+        let deleted = self.rope.slice(start..=start).to_string();
+        self.rope.remove(start..=start);
         self.dirty = true;
         self.undo.push(UndoStep {
             start_char: start,
@@ -260,7 +263,8 @@ impl Buffer {
         };
         let start = step.start_char;
         if !step.inserted.is_empty() {
-            self.rope.remove(start..start + step.inserted.chars().count());
+            let end = start.saturating_add(step.inserted.chars().count());
+            self.rope.remove(start..end);
         }
         if !step.deleted.is_empty() {
             self.rope.insert(start, &step.deleted);
@@ -278,7 +282,8 @@ impl Buffer {
         };
         let start = step.start_char;
         if !step.deleted.is_empty() {
-            self.rope.remove(start..start + step.deleted.chars().count());
+            let end = start.saturating_add(step.deleted.chars().count());
+            self.rope.remove(start..end);
         }
         if !step.inserted.is_empty() {
             self.rope.insert(start, &step.inserted);
@@ -297,7 +302,7 @@ impl Buffer {
 
     pub fn cursor_char_index(&self) -> usize {
         let line_start = self.rope.line_to_char(self.cursor.line);
-        line_start + self.cursor.col.min(self.line_len_chars(self.cursor.line))
+        line_start.saturating_add(self.cursor.col.min(self.line_len_chars(self.cursor.line)))
     }
 
     fn cursor_from_char_index(&self, char_idx: usize) -> Cursor {
@@ -313,10 +318,10 @@ impl Buffer {
         let mut cur = from;
         for ch in inserted.chars() {
             if ch == '\n' {
-                cur.line += 1;
+                cur.line = cur.line.saturating_add(1);
                 cur.col = 0;
             } else {
-                cur.col += 1;
+                cur.col = cur.col.saturating_add(1);
             }
         }
         self.clamp_cursor(cur)
@@ -338,8 +343,14 @@ impl Buffer {
 
     fn selection_char_range(&self, sel: Selection) -> (usize, usize) {
         let (start, end) = sel.normalized();
-        let start_idx = self.rope.line_to_char(start.line) + start.col.min(self.line_len_chars(start.line));
-        let end_idx = self.rope.line_to_char(end.line) + end.col.min(self.line_len_chars(end.line));
+        let start_idx = self
+            .rope
+            .line_to_char(start.line)
+            .saturating_add(start.col.min(self.line_len_chars(start.line)));
+        let end_idx = self
+            .rope
+            .line_to_char(end.line)
+            .saturating_add(end.col.min(self.line_len_chars(end.line)));
         (start_idx, end_idx)
     }
 }

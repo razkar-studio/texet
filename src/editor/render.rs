@@ -11,24 +11,13 @@ pub struct Scroll {
     pub y: usize,
 }
 
+#[derive(Default)]
 pub struct Renderer {
     pub scroll: Scroll,
     pub status: String,
     pub message: String,
     pub quit_confirm_armed: bool,
     pub syntax: SyntaxHighlighter,
-}
-
-impl Default for Renderer {
-    fn default() -> Self {
-        Self {
-            scroll: Scroll::default(),
-            status: String::new(),
-            message: String::new(),
-            quit_confirm_armed: false,
-            syntax: SyntaxHighlighter::default(),
-        }
-    }
 }
 
 impl Renderer {
@@ -128,7 +117,7 @@ impl Renderer {
                 }
                 Terminal::set_fg(fg)?;
                 Terminal::print(ch)?;
-                col += 1;
+                col = col.saturating_add(1);
             }
         }
         Terminal::reset_style()?;

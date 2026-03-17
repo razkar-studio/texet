@@ -69,12 +69,12 @@ impl Editor {
                 break;
             }
             let event = read()?;
-            self.evaluate_event(&event)?;
+            self.evaluate_event(&event);
         }
         Ok(())
     }
 
-    fn evaluate_event(&mut self, event: &Event) -> Result<(), Error> {
+    fn evaluate_event(&mut self, event: &Event) {
         if let Key(KeyEvent {
             kind: KeyEventKind::Press,
             ..
@@ -84,15 +84,14 @@ impl Editor {
             // Grab the inner KeyEvent from the pattern.
             let key_event = match event {
                 Event::Key(k) => *k,
-                _ => return Ok(()),
+                _ => return,
             };
             let cmd = match self.mode {
                 Mode::Normal => map_key_normal(key_event),
                 Mode::Prompt(_) => map_key_prompt(key_event),
             };
-            self.apply_command(cmd)?;
+            self.apply_command(cmd);
         }
-        Ok(())
     }
 
     fn refresh_screen(&mut self) -> Result<(), Error> {
@@ -113,12 +112,11 @@ impl Editor {
         Ok(())
     }
 
-    fn apply_command(&mut self, cmd: Command) -> Result<(), Error> {
+    fn apply_command(&mut self, cmd: Command) {
         match self.mode {
             Mode::Prompt(kind) => self.apply_prompt_command(kind, cmd),
             Mode::Normal => self.apply_normal_command(cmd),
         }
-        Ok(())
     }
 
     fn apply_prompt_command(&mut self, kind: PromptKind, cmd: Command) {
@@ -198,8 +196,7 @@ impl Editor {
             Command::PageUp => {
                 let h = Terminal::size()
                     .ok()
-                    .map(|s| s.height.saturating_sub(2))
-                    .unwrap_or(1);
+                    .map_or(1, |s| s.height.saturating_sub(2));
                 for _ in 0..h {
                     self.buf.move_up();
                 }
@@ -207,8 +204,7 @@ impl Editor {
             Command::PageDown => {
                 let h = Terminal::size()
                     .ok()
-                    .map(|s| s.height.saturating_sub(2))
-                    .unwrap_or(1);
+                    .map_or(1, |s| s.height.saturating_sub(2));
                 for _ in 0..h {
                     self.buf.move_down();
                 }
@@ -279,11 +275,11 @@ impl Editor {
     fn try_skip_over_closing(&mut self, ch: char) -> bool {
         let cur = self.buf.cursor();
         let line = self.buf.line_string(cur.line);
-        if let Some(next) = line.chars().nth(cur.col) {
-            if next == ch {
-                self.buf.move_right();
-                return true;
-            }
+        if let Some(next) = line.chars().nth(cur.col)
+            && next == ch
+        {
+            self.buf.move_right();
+            return true;
         }
         false
     }

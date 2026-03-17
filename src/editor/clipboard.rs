@@ -15,7 +15,7 @@ impl Clipboard {
     }
 
     pub fn set_text(&mut self, text: String) {
-        self.internal = text.clone();
+        self.internal.clone_from(&text);
         #[cfg(feature = "clipboard")]
         if let Some(cb) = self.system.as_mut() {
             let _ = cb.set_text(text);
@@ -24,11 +24,11 @@ impl Clipboard {
 
     pub fn get_text(&mut self) -> String {
         #[cfg(feature = "clipboard")]
-        if let Some(cb) = self.system.as_mut() {
-            if let Ok(t) = cb.get_text() {
-                self.internal = t.clone();
-                return t;
-            }
+        if let Some(cb) = self.system.as_mut()
+            && let Ok(t) = cb.get_text()
+        {
+            self.internal.clone_from(&t);
+            return t;
         }
         self.internal.clone()
     }

@@ -34,7 +34,7 @@ impl SyntaxHighlighter {
         let mut h = HighlightLines::new(syntax, &self.theme);
 
         // syntect wants newline endings for best results; we feed it a single line with '\n'.
-        let mut tmp = String::with_capacity(line.len() + 1);
+        let mut tmp = String::with_capacity(line.len().saturating_add(1));
         tmp.push_str(line);
         tmp.push('\n');
         let mut out = Vec::new();
@@ -48,10 +48,10 @@ impl SyntaxHighlighter {
             }
         }
         // strip the extra newline text if present
-        if let Some((_, last)) = out.last_mut() {
-            if last.ends_with('\n') {
-                last.pop();
-            }
+        if let Some((_, last)) = out.last_mut()
+            && last.ends_with('\n')
+        {
+            last.pop();
         }
         out
     }
