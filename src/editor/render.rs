@@ -51,13 +51,18 @@ impl Renderer {
         let syntax = self.syntax.syntax_for_path(buf.file_path.as_deref());
 
         let show_welcome = is_empty_buffer(buf);
+        if show_welcome {
+            self.scroll = Scroll::default();
+        }
         let welcome_row = text_height / 3;
 
         for screen_row in 0..text_height {
             Terminal::clear_line()?;
             let file_row = self.scroll.y.saturating_add(screen_row);
             if show_welcome && file_row == 0 && screen_row == welcome_row {
-                Terminal::print(welcome_message(size.width))?;
+                Terminal::print(welcome_message_line1(size.width))?;
+            } else if show_welcome && file_row == 0 && screen_row == welcome_row.saturating_add(1) {
+                Terminal::print(welcome_message_line2(size.width))?;
             } else if file_row < buf.line_count() {
                 let line = buf.line_string(file_row);
                 self.draw_line(buf, syntax, file_row, &line, size.width)?;
@@ -198,12 +203,20 @@ fn is_empty_buffer(buf: &Buffer) -> bool {
     buf.line_count() == 1 && buf.line_len_chars(0) == 0
 }
 
-fn welcome_message(width: usize) -> String {
-    let mut msg = format!("{NAME} editor -- version {VERSION}");
+fn welcome_message_line1(width: usize) -> String {
+    centered_welcome_line(width, &format!(" {NAME} editor -- version {VERSION} "))
+}
+
+fn welcome_message_line2(width: usize) -> String {
+    centered_welcome_line(width, " a minimal cli texet editor ")
+}
+
+fn centered_welcome_line(width: usize, line: &str) -> String {
+    let mut msg = line.to_owned();
     let len = msg.len();
     #[allow(clippy::integer_division)]
     let padding = (width.saturating_sub(len)) / 2;
-    let spaces = " ".repeat(padding.saturating_sub(1));
+    let spaces = " ".repeat(padding);
     msg = format!("~{spaces}{msg}");
     msg.truncate(width);
     msg
