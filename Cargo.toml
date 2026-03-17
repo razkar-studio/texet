@@ -7,3 +7,13 @@ license = "MIT OR Apache-2.0"
 
 [dependencies]
 crossterm = "0.29.0"
+ropey = "1.6.1"
+syntect = "5.2.0"
+unicode-segmentation = "1.11.0"
+
+# Optional system clipboard integration; editor falls back to internal clipboard.
+arboard = { version = "3.6.0", default-features = false, optional = true }
+
+[features]
+default = ["clipboard"]
+clipboard = ["dep:arboard"]
