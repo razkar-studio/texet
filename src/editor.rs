@@ -18,8 +18,7 @@ use buffer::Buffer;
 use clipboard::Clipboard;
 use keymap::{Command, map_key_normal, map_key_prompt};
 use render::Renderer;
-use selection::Cursor;
-use terminal::{Position, Terminal};
+use terminal::Terminal;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 enum Mode {
@@ -80,8 +79,6 @@ impl Editor {
             ..
         }) = event
         {
-            // crossterm exposes Event::Key(KeyEvent) but we already matched it.
-            // Grab the inner KeyEvent from the pattern.
             let key_event = match event {
                 Event::Key(k) => *k,
                 _ => return,
@@ -100,15 +97,9 @@ impl Editor {
             Mode::Prompt(PromptKind::SaveAs) => format!("Save as: {}", self.prompt),
             Mode::Normal => self.renderer.message.clone(),
         };
+
+        // Renderer handles the screen drawing, caret positioning, and flushing.
         self.renderer.render(&self.buf)?;
-        if self.should_quit {
-            return Ok(());
-        }
-        let caret = self.renderer.caret_position(self.buf.cursor());
-        Terminal::move_caret_to(Position {
-            col: caret.col,
-            row: caret.row,
-        })?;
         Ok(())
     }
 
@@ -187,14 +178,19 @@ impl Editor {
             }
             Command::Undo => self.buf.undo(),
             Command::Redo => self.buf.redo(),
+            Command::SelectAll => self.buf.select_all(),
+
+            // Basic Movement
             Command::MoveLeft => self.buf.move_left(),
             Command::MoveRight => self.buf.move_right(),
             Command::MoveUp => self.buf.move_up(),
             Command::MoveDown => self.buf.move_down(),
+            Command::MoveWordLeft => self.buf.move_word_left(),
+            Command::MoveWordRight => self.buf.move_word_right(),
             Command::Home => self.buf.move_home(),
             Command::End => self.buf.move_end(),
             Command::PageUp => {
-                let h = Terminal::size()
+                let h = terminal::Terminal::size()
                     .ok()
                     .map_or(1, |s| s.height.saturating_sub(2));
                 for _ in 0..h {
@@ -202,88 +198,37 @@ impl Editor {
                 }
             }
             Command::PageDown => {
-                let h = Terminal::size()
+                let h = terminal::Terminal::size()
                     .ok()
                     .map_or(1, |s| s.height.saturating_sub(2));
                 for _ in 0..h {
                     self.buf.move_down();
                 }
             }
+
+            // Selection Movement
             Command::SelectLeft => self.buf.select_move(Buffer::move_left),
             Command::SelectRight => self.buf.select_move(Buffer::move_right),
             Command::SelectUp => self.buf.select_move(Buffer::move_up),
             Command::SelectDown => self.buf.select_move(Buffer::move_down),
-            Command::InsertTab => self.handle_insert_str("\t"),
-            Command::InsertNewline => self.handle_insert_char('\n'),
+            Command::SelectWordLeft => self.buf.select_move(Buffer::move_word_left),
+            Command::SelectWordRight => self.buf.select_move(Buffer::move_word_right),
+            Command::SelectHome => self.buf.select_move(Buffer::move_home),
+            Command::SelectEnd => self.buf.select_move(Buffer::move_end),
+
+            // Editing
+            Command::InsertTab => self.buf.insert_str("\t"),
+            Command::InsertNewline => self.buf.newline(),
             Command::Backspace => self.buf.backspace(),
             Command::Delete => self.buf.delete(),
-            Command::InsertChar(ch) => self.handle_insert_char(ch),
-            Command::Noop
-            | Command::PromptAccept
-            | Command::PromptBackspace
-            | Command::PromptCancel
-            | Command::PromptChar(_) => {}
+            Command::InsertChar(ch) => self.buf.insert_char(ch),
+            _ => {}
         }
 
         if !matches!(cmd, Command::Quit) {
             self.renderer.quit_confirm_armed = false;
         }
     }
-
-    fn handle_insert_str(&mut self, s: &str) {
-        self.buf.insert_str(s);
-    }
-
-    fn handle_insert_char(&mut self, ch: char) {
-        if ch == '\n' {
-            self.buf.newline();
-            return;
-        }
-
-        if let Some(close) = autoclose_pair(ch) {
-            if let Some(selected) = self.buf.extract_selection_text() {
-                let open = ch.to_string();
-                let close_s = close.to_string();
-                let mut wrapped = String::new();
-                wrapped.push_str(&open);
-                wrapped.push_str(&selected);
-                wrapped.push_str(&close_s);
-                self.buf.delete_selection_if_any();
-                self.buf.insert_str(&wrapped);
-                // Put cursor after opening delimiter.
-                let cur = self.buf.cursor();
-                self.buf.set_cursor(Cursor {
-                    line: cur.line,
-                    col: cur.col.saturating_sub(close_s.chars().count()),
-                });
-                return;
-            }
-
-            self.buf.insert_char(ch);
-            self.buf.insert_char(close);
-            self.buf.move_left();
-            return;
-        }
-
-        if is_closing_delim(ch) && self.try_skip_over_closing(ch) {
-            return;
-        }
-
-        self.buf.insert_char(ch);
-    }
-
-    fn try_skip_over_closing(&mut self, ch: char) -> bool {
-        let cur = self.buf.cursor();
-        let line = self.buf.line_string(cur.line);
-        if let Some(next) = line.chars().nth(cur.col)
-            && next == ch
-        {
-            self.buf.move_right();
-            return true;
-        }
-        false
-    }
-
     fn open_from_args(&mut self, args: Vec<String>) {
         if let Some(path) = args.into_iter().next() {
             self.open_path(PathBuf::from(path));
@@ -293,10 +238,9 @@ impl Editor {
     fn open_path(&mut self, path: PathBuf) {
         match io::load_file(&path) {
             Ok(s) => {
-                self.buf = Buffer::from_string(&s);
+                self.buf = buffer::Buffer::from_string(&s);
                 self.buf.file_path = Some(path);
                 self.renderer.message = "Opened".to_owned();
-                self.renderer.quit_confirm_armed = false;
             }
             Err(e) => {
                 self.renderer.message = format!("Open failed: {e}");
@@ -328,19 +272,4 @@ impl Editor {
             Err(e) => self.renderer.message = format!("Save failed: {e}"),
         }
     }
-}
-
-fn autoclose_pair(open: char) -> Option<char> {
-    match open {
-        '(' => Some(')'),
-        '[' => Some(']'),
-        '{' => Some('}'),
-        '"' => Some('"'),
-        '\'' => Some('\''),
-        _ => None,
-    }
-}
-
-fn is_closing_delim(ch: char) -> bool {
-    matches!(ch, ')' | ']' | '}' | '"' | '\'')
 }

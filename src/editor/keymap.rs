@@ -11,23 +11,34 @@ pub enum Command {
     Paste,
     Undo,
     Redo,
+    SelectAll,
+    // Movement
     MoveLeft,
     MoveRight,
     MoveUp,
     MoveDown,
-    PageUp,
-    PageDown,
+    MoveWordLeft,
+    MoveWordRight,
     Home,
     End,
+    PageUp,
+    PageDown,
+    // Selection
     SelectLeft,
     SelectRight,
     SelectUp,
     SelectDown,
+    SelectWordLeft,
+    SelectWordRight,
+    SelectHome,
+    SelectEnd,
+    // Editing
     InsertChar(char),
     InsertTab,
     InsertNewline,
     Backspace,
     Delete,
+    // Prompt
     PromptChar(char),
     PromptBackspace,
     PromptAccept,
@@ -38,7 +49,9 @@ pub enum Command {
 pub fn map_key_normal(ev: KeyEvent) -> Command {
     let ctrl = ev.modifiers.contains(KeyModifiers::CONTROL);
     let shift = ev.modifiers.contains(KeyModifiers::SHIFT);
+
     match ev.code {
+        // Global Shortcuts
         KeyCode::Char('q') if ctrl => Command::Quit,
         KeyCode::Char('s') if ctrl => Command::Save,
         KeyCode::Char('o') if ctrl => Command::OpenPrompt,
@@ -48,18 +61,31 @@ pub fn map_key_normal(ev: KeyEvent) -> Command {
         KeyCode::Char('v') if ctrl => Command::Paste,
         KeyCode::Char('z') if ctrl => Command::Undo,
         KeyCode::Char('y') if ctrl => Command::Redo,
+        KeyCode::Char('a') if ctrl => Command::SelectAll,
+
+        // Selection (Shift + ...)
+        KeyCode::Left if shift && ctrl => Command::SelectWordLeft,
+        KeyCode::Right if shift && ctrl => Command::SelectWordRight,
         KeyCode::Left if shift => Command::SelectLeft,
         KeyCode::Right if shift => Command::SelectRight,
         KeyCode::Up if shift => Command::SelectUp,
         KeyCode::Down if shift => Command::SelectDown,
+        KeyCode::Home if shift => Command::SelectHome,
+        KeyCode::End if shift => Command::SelectEnd,
+
+        // Movement
+        KeyCode::Left if ctrl => Command::MoveWordLeft,
+        KeyCode::Right if ctrl => Command::MoveWordRight,
         KeyCode::Left => Command::MoveLeft,
         KeyCode::Right => Command::MoveRight,
         KeyCode::Up => Command::MoveUp,
         KeyCode::Down => Command::MoveDown,
-        KeyCode::PageUp => Command::PageUp,
-        KeyCode::PageDown => Command::PageDown,
         KeyCode::Home => Command::Home,
         KeyCode::End => Command::End,
+        KeyCode::PageUp => Command::PageUp,
+        KeyCode::PageDown => Command::PageDown,
+
+        // Editing
         KeyCode::Enter => Command::InsertNewline,
         KeyCode::Tab => Command::InsertTab,
         KeyCode::Backspace => Command::Backspace,
@@ -79,4 +105,3 @@ pub fn map_key_prompt(ev: KeyEvent) -> Command {
         _ => Command::Noop,
     }
 }
-
