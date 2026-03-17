@@ -10,5 +10,6 @@ mod editor;
 use editor::Editor;
 
 fn main() {
-    Editor::default().run();
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    Editor::new().run(args);
 }
