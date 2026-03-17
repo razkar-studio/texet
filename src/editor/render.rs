@@ -1,0 +1,206 @@
+use crate::editor::buffer::Buffer;
+use crate::editor::selection::{Cursor, Selection};
+use crate::editor::syntax::SyntaxHighlighter;
+use crate::editor::terminal::{Position, Size, Terminal};
+use crossterm::style::{Attribute, Color};
+use std::io::Error;
+
+#[derive(Copy, Clone, Default)]
+pub struct Scroll {
+    pub x: usize,
+    pub y: usize,
+}
+
+pub struct Renderer {
+    pub scroll: Scroll,
+    pub status: String,
+    pub message: String,
+    pub quit_confirm_armed: bool,
+    pub syntax: SyntaxHighlighter,
+}
+
+impl Default for Renderer {
+    fn default() -> Self {
+        Self {
+            scroll: Scroll::default(),
+            status: String::new(),
+            message: String::new(),
+            quit_confirm_armed: false,
+            syntax: SyntaxHighlighter::default(),
+        }
+    }
+}
+
+impl Renderer {
+    pub fn ensure_cursor_visible(&mut self, cursor: Cursor, viewport: Size) {
+        let text_height = viewport.height.saturating_sub(2);
+        if cursor.line < self.scroll.y {
+            self.scroll.y = cursor.line;
+        } else if cursor.line >= self.scroll.y.saturating_add(text_height) {
+            self.scroll.y = cursor.line.saturating_sub(text_height.saturating_sub(1));
+        }
+
+        if cursor.col < self.scroll.x {
+            self.scroll.x = cursor.col;
+        } else if cursor.col >= self.scroll.x.saturating_add(viewport.width.saturating_sub(1)) {
+            self.scroll.x = cursor.col.saturating_sub(viewport.width.saturating_sub(1));
+        }
+    }
+
+    pub fn render(&mut self, buf: &Buffer) -> Result<(), Error> {
+        let size = Terminal::size()?;
+        self.ensure_cursor_visible(buf.cursor(), size);
+
+        Terminal::hide_caret()?;
+        Terminal::move_caret_to(Position::default())?;
+
+        let text_height = size.height.saturating_sub(2);
+        let syntax = self.syntax.syntax_for_path(buf.file_path.as_deref());
+
+        for screen_row in 0..text_height {
+            Terminal::clear_line()?;
+            let file_row = self.scroll.y.saturating_add(screen_row);
+            if file_row < buf.line_count() {
+                let line = buf.line_string(file_row);
+                self.draw_line(buf, syntax, file_row, &line, size.width)?;
+            } else {
+                Terminal::print("~")?;
+            }
+            Terminal::print("\r\n")?;
+        }
+
+        self.draw_status_bar(buf, size.width)?;
+        Terminal::print("\r\n")?;
+        self.draw_message_bar(size.width)?;
+
+        Terminal::execute()?;
+        Terminal::show_caret()?;
+        Ok(())
+    }
+
+    pub fn caret_position(&self, cursor: Cursor) -> Position {
+        Position {
+            row: cursor.line.saturating_sub(self.scroll.y),
+            col: cursor.col.saturating_sub(self.scroll.x),
+        }
+    }
+
+    fn draw_line(
+        &self,
+        buf: &Buffer,
+        syntax: Option<&syntect::parsing::SyntaxReference>,
+        line_idx: usize,
+        line: &str,
+        width: usize,
+    ) -> Result<(), Error> {
+        let sel = buf.selection();
+        let visible = clip_str(line, self.scroll.x, width);
+
+        let regions = self.syntax.highlight_line(syntax, &visible);
+        if sel.is_none() {
+            for (style, text) in regions {
+                let fg = Color::Rgb {
+                    r: style.foreground.r,
+                    g: style.foreground.g,
+                    b: style.foreground.b,
+                };
+                Terminal::set_fg(fg)?;
+                Terminal::print(text)?;
+            }
+            Terminal::reset_style()?;
+            return Ok(());
+        }
+
+        // Selection rendering: we only consider per-line char columns (simple char-based).
+        let mut col = self.scroll.x;
+        for (style, text) in regions {
+            let fg = Color::Rgb {
+                r: style.foreground.r,
+                g: style.foreground.g,
+                b: style.foreground.b,
+            };
+            for ch in text.chars() {
+                let in_sel = is_selected(sel, line_idx, col);
+                if in_sel {
+                    Terminal::set_attr(Attribute::Reverse)?;
+                } else {
+                    Terminal::set_attr(Attribute::NoReverse)?;
+                }
+                Terminal::set_fg(fg)?;
+                Terminal::print(ch)?;
+                col += 1;
+            }
+        }
+        Terminal::reset_style()?;
+        Ok(())
+    }
+
+    fn draw_status_bar(&mut self, buf: &Buffer, width: usize) -> Result<(), Error> {
+        let path = buf
+            .file_path
+            .as_deref()
+            .and_then(|p| p.to_str())
+            .unwrap_or("[No Name]");
+        let dirty = if buf.dirty { "*" } else { "" };
+        self.status = format!(
+            "{path}{dirty}  Ln {}, Col {}",
+            buf.cursor().line.saturating_add(1),
+            buf.cursor().col.saturating_add(1)
+        );
+        Terminal::clear_line()?;
+        Terminal::set_bg(Color::DarkGrey)?;
+        Terminal::set_fg(Color::Black)?;
+        Terminal::print(pad_to_width(&self.status, width))?;
+        Terminal::reset_style()?;
+        Ok(())
+    }
+
+    fn draw_message_bar(&self, width: usize) -> Result<(), Error> {
+        Terminal::clear_line()?;
+        Terminal::reset_style()?;
+        Terminal::print(pad_to_width(&self.message, width))?;
+        Ok(())
+    }
+}
+
+fn pad_to_width(s: &str, width: usize) -> String {
+    let mut out = s.to_owned();
+    if out.len() > width {
+        out.truncate(width);
+    } else {
+        out.push_str(&" ".repeat(width.saturating_sub(out.len())));
+    }
+    out
+}
+
+fn clip_str(s: &str, start_col: usize, width: usize) -> String {
+    if width == 0 {
+        return String::new();
+    }
+    s.chars()
+        .skip(start_col)
+        .take(width)
+        .collect::<String>()
+}
+
+fn is_selected(sel: Option<Selection>, line: usize, col: usize) -> bool {
+    let sel = match sel {
+        Some(s) if !s.is_empty() => s,
+        _ => return false,
+    };
+    let (start, end) = sel.normalized();
+    if line < start.line || line > end.line {
+        return false;
+    }
+    if start.line == end.line {
+        return line == start.line && col >= start.col && col < end.col;
+    }
+    if line == start.line {
+        return col >= start.col;
+    }
+    if line == end.line {
+        return col < end.col;
+    }
+    true
+}
+

@@ -1,6 +1,6 @@
 use core::fmt::Display;
 use crossterm::cursor::{Hide, MoveTo, Show};
-use crossterm::style::Print;
+use crossterm::style::{Attribute, Print, ResetColor, SetAttribute, SetBackgroundColor, SetForegroundColor};
 use crossterm::terminal::{Clear, ClearType, disable_raw_mode, enable_raw_mode, size};
 use crossterm::{Command, queue};
 use std::io::{Error, Write, stdout};
@@ -62,6 +62,27 @@ impl Terminal {
     }
     pub fn print<T: Display>(string: T) -> Result<(), Error> {
         Self::queue_command(Print(string))?;
+        Ok(())
+    }
+
+    pub fn set_fg(color: crossterm::style::Color) -> Result<(), Error> {
+        Self::queue_command(SetForegroundColor(color))?;
+        Ok(())
+    }
+
+    pub fn set_bg(color: crossterm::style::Color) -> Result<(), Error> {
+        Self::queue_command(SetBackgroundColor(color))?;
+        Ok(())
+    }
+
+    pub fn set_attr(attr: Attribute) -> Result<(), Error> {
+        Self::queue_command(SetAttribute(attr))?;
+        Ok(())
+    }
+
+    pub fn reset_style() -> Result<(), Error> {
+        Self::queue_command(SetAttribute(Attribute::Reset))?;
+        Self::queue_command(ResetColor)?;
         Ok(())
     }
 
