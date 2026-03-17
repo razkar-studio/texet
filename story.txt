@@ -1,0 +1,4 @@
+follow a tutorial, hecto a text editor.
+it teaches me to use a dependency, crossterm.
+i puked inside. a dependency is always my enemy.
+but for the sake of the tutorial i shall follow...
