@@ -60,10 +60,10 @@ impl Renderer {
             Terminal::reset_style()?;
             Terminal::clear_line()?;
             let file_row = self.scroll.y.saturating_add(screen_row);
-            if show_welcome && file_row == 0 && screen_row == welcome_row {
+            if show_welcome && screen_row == welcome_row {
                 Terminal::set_fg(Color::White)?;
                 Terminal::print(welcome_message_line1(size.width))?;
-            } else if show_welcome && file_row == 0 && screen_row == welcome_row.saturating_add(1) {
+            } else if show_welcome && screen_row == welcome_row.saturating_add(1) {
                 Terminal::set_fg(Color::White)?;
                 Terminal::print(welcome_message_line2(size.width))?;
             } else if file_row < buf.line_count() {
