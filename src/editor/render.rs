@@ -57,16 +57,20 @@ impl Renderer {
         let welcome_row = text_height / 3;
 
         for screen_row in 0..text_height {
+            Terminal::reset_style()?;
             Terminal::clear_line()?;
             let file_row = self.scroll.y.saturating_add(screen_row);
             if show_welcome && file_row == 0 && screen_row == welcome_row {
+                Terminal::set_fg(Color::White)?;
                 Terminal::print(welcome_message_line1(size.width))?;
             } else if show_welcome && file_row == 0 && screen_row == welcome_row.saturating_add(1) {
+                Terminal::set_fg(Color::White)?;
                 Terminal::print(welcome_message_line2(size.width))?;
             } else if file_row < buf.line_count() {
                 let line = buf.line_string(file_row);
                 self.draw_line(buf, syntax, file_row, &line, size.width)?;
             } else {
+                Terminal::set_fg(Color::DarkGrey)?;
                 Terminal::print("~")?;
             }
             Terminal::print("\r\n")?;
