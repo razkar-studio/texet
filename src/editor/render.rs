@@ -5,6 +5,9 @@ use crate::editor::terminal::{Position, Size, Terminal};
 use crossterm::style::{Attribute, Color};
 use std::io::Error;
 
+const NAME: &str = env!("CARGO_PKG_NAME");
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 #[derive(Copy, Clone, Default)]
 pub struct Scroll {
     pub x: usize,
@@ -39,6 +42,7 @@ impl Renderer {
     pub fn render(&mut self, buf: &Buffer) -> Result<(), Error> {
         let size = Terminal::size()?;
         self.ensure_cursor_visible(buf.cursor(), size);
+        self.clamp_scroll(buf, size);
 
         Terminal::hide_caret()?;
         Terminal::move_caret_to(Position::default())?;
@@ -46,10 +50,15 @@ impl Renderer {
         let text_height = size.height.saturating_sub(2);
         let syntax = self.syntax.syntax_for_path(buf.file_path.as_deref());
 
+        let show_welcome = is_empty_buffer(buf);
+        let welcome_row = text_height / 3;
+
         for screen_row in 0..text_height {
             Terminal::clear_line()?;
             let file_row = self.scroll.y.saturating_add(screen_row);
-            if file_row < buf.line_count() {
+            if show_welcome && file_row == 0 && screen_row == welcome_row {
+                Terminal::print(welcome_message(size.width))?;
+            } else if file_row < buf.line_count() {
                 let line = buf.line_string(file_row);
                 self.draw_line(buf, syntax, file_row, &line, size.width)?;
             } else {
@@ -62,8 +71,8 @@ impl Renderer {
         Terminal::print("\r\n")?;
         self.draw_message_bar(size.width)?;
 
-        Terminal::execute()?;
         Terminal::show_caret()?;
+        Terminal::execute()?;
         Ok(())
     }
 
@@ -150,6 +159,19 @@ impl Renderer {
         Terminal::print(pad_to_width(&self.message, width))?;
         Ok(())
     }
+
+    fn clamp_scroll(&mut self, buf: &Buffer, viewport: Size) {
+        let text_height = viewport.height.saturating_sub(2).max(1);
+        let max_y = buf
+            .line_count()
+            .saturating_sub(1)
+            .saturating_sub(text_height.saturating_sub(1));
+        self.scroll.y = self.scroll.y.min(max_y);
+        // We keep x unbounded-ish (depends on longest line), but avoid growing when width is 0.
+        if viewport.width == 0 {
+            self.scroll.x = 0;
+        }
+    }
 }
 
 fn pad_to_width(s: &str, width: usize) -> String {
@@ -170,6 +192,21 @@ fn clip_str(s: &str, start_col: usize, width: usize) -> String {
         .skip(start_col)
         .take(width)
         .collect::<String>()
+}
+
+fn is_empty_buffer(buf: &Buffer) -> bool {
+    buf.line_count() == 1 && buf.line_len_chars(0) == 0
+}
+
+fn welcome_message(width: usize) -> String {
+    let mut msg = format!("{NAME} editor -- version {VERSION}");
+    let len = msg.len();
+    #[allow(clippy::integer_division)]
+    let padding = (width.saturating_sub(len)) / 2;
+    let spaces = " ".repeat(padding.saturating_sub(1));
+    msg = format!("~{spaces}{msg}");
+    msg.truncate(width);
+    msg
 }
 
 fn is_selected(sel: Option<Selection>, line: usize, col: usize) -> bool {

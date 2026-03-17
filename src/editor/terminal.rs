@@ -1,7 +1,10 @@
 use core::fmt::Display;
 use crossterm::cursor::{Hide, MoveTo, Show};
 use crossterm::style::{Attribute, Print, ResetColor, SetAttribute, SetBackgroundColor, SetForegroundColor};
-use crossterm::terminal::{Clear, ClearType, disable_raw_mode, enable_raw_mode, size};
+use crossterm::terminal::{
+    Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    size,
+};
 use crossterm::{Command, queue};
 use std::io::{Error, Write, stdout};
 
@@ -25,12 +28,18 @@ pub struct Terminal;
 
 impl Terminal {
     pub fn terminate() -> Result<(), Error> {
+        // Best-effort cleanup so exiting doesn't leave a messy terminal.
+        let _ = Self::reset_style();
+        let _ = Self::show_caret();
+        let _ = Self::move_caret_to(Position::default());
+        let _ = Self::queue_command(LeaveAlternateScreen);
         Self::execute()?;
         disable_raw_mode()?;
         Ok(())
     }
     pub fn initialize() -> Result<(), Error> {
         enable_raw_mode()?;
+        Self::queue_command(EnterAlternateScreen)?;
         Self::clear_screen()?;
         Self::execute()?;
         Ok(())
